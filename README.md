@@ -41,9 +41,12 @@ $env:ARCADE_STATIC="public"; python api\server.py   # http://localhost:8000
 
 La base est alors créée dans `api/data/arcade.db`.
 
-Sur mobile, Neon Invaders utilise toute la fenêtre disponible et place le joystick et le bouton de tir
-hors du terrain. Le paysage est conseillé : en portrait, le terrain conserve ses proportions et
-des espaces restent visibles autour de celui-ci. Les barres du navigateur restent gérées par iOS.
+Sur mobile, Neon Invaders utilise toute la fenêtre disponible et peut passer en plein écran dès le
+démarrage (ou avec le bouton **Full screen**). Le joystick apparaît sous le pouce lorsqu'on touche la
+zone de commande gauche, et reste hors du terrain pour ne jamais cacher le vaisseau ; le bouton de tir
+reste indépendant. Le paysage est conseillé : en portrait, le terrain conserve ses proportions et
+des espaces restent visibles autour de celui-ci. Si le navigateur limite l'API plein écran, ajouter
+l'arcade à l'écran d'accueil permet d'utiliser son affichage immersif.
 
 ## Neon Maze
 

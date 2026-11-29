@@ -10,6 +10,7 @@ const SHIELD_DURATION = 8;
 const $ = id => document.getElementById(id);
 const ui = { score:$('score'), high:$('high'), level:$('level'), lives:$('lives'), weapon:$('weapon'), shield:$('shield'), bossWrap:$('bossWrap'), bossBar:$('bossBar'), toast:$('toast') };
 const overlays = { start:$('startOverlay'), pause:$('pauseOverlay'), over:$('gameOverOverlay'), menu:$('gameMenuOverlay') };
+const isTouchDevice = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 
 let state = 'menu', last = 0, score = 0, level = 1, lives = 3, multiplier = 1, combo = 0;
 let highScore = 0;
@@ -302,7 +303,13 @@ function drawParticle(p){ctx.save();ctx.globalAlpha=Math.max(0,p.life/p.max);ctx
 function drawPowerup(p){const colors={rapid:'#facc15',spread:'#c084fc',shield:'#60a5fa',life:'#4ade80'};ctx.save();ctx.translate(p.x+10,p.y+10);ctx.rotate(p.spin);ctx.shadowBlur=16;ctx.shadowColor=colors[p.type];ctx.strokeStyle=colors[p.type];ctx.lineWidth=3;ctx.strokeRect(-8,-8,16,16);ctx.fillStyle=colors[p.type];ctx.font='bold 12px system-ui';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText({rapid:'R',spread:'S',shield:'D',life:'+'}[p.type],0,0);ctx.restore();}
 
 function loop(t){const dt=Math.min(.033,(t-last)/1000||0);last=t;update(dt);draw();requestAnimationFrame(loop);}
-function resetTouchInput(){keys.Space=false;joyX=joyY=0;if(joystickKnob)joystickKnob.style.transform='translate(0,0)';}
+function resetTouchInput(){
+  keys.Space=false;joyX=joyY=0;
+  if(joyPointer!==null&&joystickZone.hasPointerCapture(joyPointer))joystickZone.releasePointerCapture(joyPointer);
+  joyPointer=null;
+  if(joystickKnob)joystickKnob.style.transform='translate(0,0)';
+  if(joystickZone)joystickZone.classList.remove('active');
+}
   function openGameMenu(){if(state!=='playing')return;state='menuPaused';resetTouchInput();$('gameMenuOverlay').classList.remove('hidden');}
   function resumeGameMenu(){if(state!=='menuPaused')return;$('gameMenuOverlay').classList.add('hidden');state='playing';last=performance.now();}
   function endFromMenu(){
@@ -316,7 +323,31 @@ function resetTouchInput(){keys.Space=false;joyX=joyY=0;if(joystickKnob)joystick
 
 addEventListener('keydown',e=>{keys[e.code]=true;if(['Space','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();if((e.code==='KeyP'||e.code==='Escape')&&!e.repeat)togglePause();});
 addEventListener('keyup',e=>{keys[e.code]=false;});
-$('startBtn').addEventListener('click',startGame);$('restartBtn').addEventListener('click',startGame);$('resumeBtn').addEventListener('click',togglePause);
+$('startBtn').addEventListener('click',()=>{startGame();if(isTouchDevice)requestFullscreen();});
+$('restartBtn').addEventListener('click',()=>{startGame();if(isTouchDevice)requestFullscreen();});
+$('resumeBtn').addEventListener('click',togglePause);
+  function fullscreenElement(){return document.fullscreenElement||document.webkitFullscreenElement;}
+  function updateFullscreenButton(){const active=Boolean(fullscreenElement());$('fullscreenBtn').textContent=active?'Exit full screen':'Full screen';}
+  async function requestFullscreen(){
+    if(fullscreenElement()){
+      const exit=document.exitFullscreen||document.webkitExitFullscreen;
+      if(exit)await exit.call(document);
+      updateFullscreenButton();
+      return;
+    }
+    const shell=$('gameShell');
+    const enter=shell.requestFullscreen||shell.webkitRequestFullscreen;
+    if(!enter){toast('Add this arcade to your Home Screen for full-screen play.');return;}
+    try{
+      await enter.call(shell);
+      updateFullscreenButton();
+    }catch(error){
+      toast(`Full screen unavailable: ${error.message||'browser permission denied'}`);
+    }
+  }
+  $('fullscreenBtn').addEventListener('click',requestFullscreen);
+  document.addEventListener('fullscreenchange',updateFullscreenButton);
+  document.addEventListener('webkitfullscreenchange',updateFullscreenButton);
   $('gameMenuBtn').addEventListener('click',openGameMenu);
   $('menuResumeBtn').addEventListener('click',resumeGameMenu);
   $('menuRestartBtn').addEventListener('click',startGame);
@@ -329,7 +360,7 @@ $('instructionsBtn').addEventListener('click',()=>{$('mainMenu').classList.add('
 $('backBtn').addEventListener('click',()=>{$('instructionsPanel').classList.add('hidden');$('mainMenu').classList.remove('hidden');});
 function bindHold(id,code){const el=$(id);const on=e=>{e.preventDefault();keys[code]=true;if(code==='Space')shoot();};const off=e=>{e.preventDefault();keys[code]=false;};el.addEventListener('pointerdown',on);el.addEventListener('pointerup',off);el.addEventListener('pointercancel',off);el.addEventListener('pointerleave',off);}
 bindHold('fireBtn','Space');
-  const joystick=$('joystick'), joystickKnob=$('joystickKnob');
+  const joystick=$('joystick'), joystickKnob=$('joystickKnob'), joystickZone=$('joystickZone');
   let joyPointer=null, joyX=0, joyY=0;
   function updateJoystick(e){
     const r=joystick.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2;
@@ -339,10 +370,27 @@ bindHold('fireBtn','Space');
     if(Math.abs(joyX)<.12)joyX=0;if(Math.abs(joyY)<.12)joyY=0;
     joystickKnob.style.transform=`translate(${dx}px,${dy}px)`;
   }
-  joystick.addEventListener('pointerdown',e=>{e.preventDefault();joyPointer=e.pointerId;joystick.setPointerCapture(e.pointerId);updateJoystick(e);});
-  joystick.addEventListener('pointermove',e=>{if(e.pointerId===joyPointer){e.preventDefault();updateJoystick(e);}});
-  function releaseJoystick(e){if(joyPointer===null||e.pointerId===joyPointer){joyPointer=null;joyX=joyY=0;joystickKnob.style.transform='translate(0,0)';}}
-  joystick.addEventListener('pointerup',releaseJoystick);joystick.addEventListener('pointercancel',releaseJoystick);
+  function placeJoystick(e){
+    const zone=joystickZone.getBoundingClientRect(), size=joystick.offsetWidth;
+    const left=Math.max(0,Math.min(zone.width-size,e.clientX-zone.left-size/2));
+    const top=Math.max(0,Math.min(zone.height-size,e.clientY-zone.top-size/2));
+    joystick.style.left=`${left}px`;joystick.style.top=`${top}px`;joystick.style.bottom='auto';
+    joystickZone.classList.add('active');
+  }
+  joystickZone.addEventListener('pointerdown',e=>{
+    if(state!=='playing'||joyPointer!==null||(e.pointerType==='mouse'&&!isTouchDevice)||e.button!==0)return;
+    e.preventDefault();joyPointer=e.pointerId;placeJoystick(e);joystickZone.setPointerCapture(e.pointerId);updateJoystick(e);
+  });
+  joystickZone.addEventListener('pointermove',e=>{if(e.pointerId===joyPointer){e.preventDefault();updateJoystick(e);}});
+  function releaseJoystick(e){
+    if(joyPointer===null||e.pointerId===joyPointer){
+      if(joyPointer!==null&&joystickZone.hasPointerCapture(joyPointer))joystickZone.releasePointerCapture(joyPointer);
+      joyPointer=null;joyX=joyY=0;joystickKnob.style.transform='translate(0,0)';joystickZone.classList.remove('active');
+    }
+  }
+  joystickZone.addEventListener('pointerup',releaseJoystick);
+  joystickZone.addEventListener('pointercancel',releaseJoystick);
+  joystickZone.addEventListener('lostpointercapture',releaseJoystick);
 canvas.addEventListener('pointerdown',e=>{e.preventDefault();if(!audio.ctx)tone(1,.01,'sine',.0001);if(e.pointerType!=='mouse'&&state==='playing')shoot();});
   canvas.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
   document.addEventListener('gesturestart',e=>e.preventDefault(),{passive:false});
