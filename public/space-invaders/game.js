@@ -6,8 +6,9 @@ const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 const W = canvas.width, H = canvas.height;
 const GROUND_Y = H - 67; // ship's home line; invaders reaching it count as an invasion
+const SHIELD_DURATION = 8;
 const $ = id => document.getElementById(id);
-const ui = { score:$('score'), high:$('high'), level:$('level'), lives:$('lives'), weapon:$('weapon'), bossWrap:$('bossWrap'), bossBar:$('bossBar'), toast:$('toast') };
+const ui = { score:$('score'), high:$('high'), level:$('level'), lives:$('lives'), weapon:$('weapon'), shield:$('shield'), bossWrap:$('bossWrap'), bossBar:$('bossBar'), toast:$('toast') };
 const overlays = { start:$('startOverlay'), pause:$('pauseOverlay'), over:$('gameOverOverlay'), menu:$('gameMenuOverlay') };
 
 let state = 'menu', last = 0, score = 0, level = 1, lives = 3, multiplier = 1, combo = 0;
@@ -35,6 +36,12 @@ function tone(freq=440, duration=.05, type='square', volume=.025, slide=0) {
 
 function resetPlayer() {
   player = { x:W/2-24, y:GROUND_Y, w:48, h:27, speed:360, cooldown:0, rapid:0, spread:0, shield:0, invuln:1.5 };
+}
+function returnPlayerToStart() {
+  player.x=W/2-player.w/2;
+  player.y=GROUND_Y;
+  player.cooldown=0;
+  player.invuln=Math.max(player.invuln,1.5);
 }
 function makeStars() {
   stars = Array.from({length:170}, () => ({x:Math.random()*W,y:Math.random()*H,z:Math.random()*2+.3,s:Math.random()*1.8+.4,tw:Math.random()*6.28,drift:(Math.random()-.5)*5}));
@@ -71,12 +78,21 @@ function createShields() {
   }
 }
 function nextLevel() {
-  level++; score += 500*level; player.rapid=Math.max(player.rapid,1.8); setupLevel();
+  level++; score += 500*level;
+  returnPlayerToStart();
+  player.rapid=Math.max(player.rapid,1.8);
+  obstacles=[]; obstacleClock=1.6;
+  setupLevel();
 }
 function updateHUD() {
   ui.score.textContent=score.toLocaleString(); ui.high.textContent=highScore.toLocaleString(); ui.level.textContent=level; ui.lives.textContent=lives;
   ui.weapon.textContent=player ? (player.spread>0?'Spread':player.rapid>0?'Rapid':'Pulse') : 'Pulse';
+  updateShieldHUD();
   if(boss) ui.bossBar.style.width=`${Math.max(0,boss.hp/boss.maxHp*100)}%`;
+}
+function updateShieldHUD() {
+  const seconds=player ? Math.max(0,Math.ceil(player.shield)) : 0, text=`${seconds}s`;
+  if(ui.shield.textContent!==text) ui.shield.textContent=text;
 }
 function toast(text) { ui.toast.innerHTML=text; ui.toast.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>ui.toast.classList.remove('show'),1200); }
 function shoot() {
@@ -104,7 +120,7 @@ function dropPower(x,y) {
 }
 function damagePlayer() {
   if(player.invuln>0) return;
-  if(player.shield>0) { player.shield=0; player.invuln=.5; explode(player.x+24,player.y+12,'#60a5fa',24); tone(260,.15,'sine',.04,-100); return; }
+  if(player.shield>0) { player.shield=0; player.invuln=.5; explode(player.x+24,player.y+12,'#60a5fa',24); tone(260,.15,'sine',.04,-100); updateShieldHUD(); return; }
   lives--; combo=0; multiplier=1; screenShake=15; explode(player.x+24,player.y+14,'#f43f5e',35); tone(110,.45,'sawtooth',.06,-60);
   if(lives<=0) endGame(false); else { resetPlayer(); toast(`${lives} ${lives===1?'life':'lives'} remaining`); }
   updateHUD();
@@ -161,7 +177,7 @@ function update(dt) {
   // Only near-plane asteroids can collide, preventing visually distant rocks from causing damage.
   for(const o of obstacles) if(!o.hit&&o.z<.20&&o.z>-.10){const cx=Math.max(player.x,Math.min(o.x,player.x+player.w)),cy=Math.max(player.y,Math.min(o.y,player.y+player.h)),dx=o.x-cx,dy=o.y-cy;if(dx*dx+dy*dy<o.pr*o.pr){o.hit=true;damagePlayer();}}
   obstacles=obstacles.filter(o=>!o.hit&&o.z>-.18&&o.pr<180);
-  player.cooldown-=dt; player.invuln-=dt; player.rapid-=dt; player.spread-=dt;
+  player.cooldown-=dt; player.invuln-=dt; player.rapid-=dt; player.spread-=dt; player.shield=Math.max(0,player.shield-dt); updateShieldHUD();
   if(keys.Space) shoot();
 
   bullets.forEach(b=>{b.x+=b.vx*dt;b.y+=b.vy*dt;});
@@ -172,7 +188,7 @@ function update(dt) {
   enemyBullets=enemyBullets.filter(b=>b.y<H+30&&b.x>-30&&b.x<W+30);
   particles=particles.filter(p=>p.life>0); powerups=powerups.filter(p=>p.y<H+30);
 
-  for(const p of powerups) if(!p.taken&&hit(p,player)){p.taken=true; if(p.type==='rapid')player.rapid=9;if(p.type==='spread')player.spread=8;if(p.type==='shield')player.shield=1;if(p.type==='life')lives=Math.min(5,lives+1);explode(p.x+10,p.y+10,'#a7f3d0',20);tone(880,.18,'sine',.04,400);toast(p.type==='life'?'+1 Life':p.type);updateHUD();}
+  for(const p of powerups) if(!p.taken&&hit(p,player)){p.taken=true; if(p.type==='rapid')player.rapid=9;if(p.type==='spread')player.spread=8;if(p.type==='shield')player.shield+=SHIELD_DURATION;if(p.type==='life')lives=Math.min(5,lives+1);explode(p.x+10,p.y+10,'#a7f3d0',20);tone(880,.18,'sine',.04,400);toast(p.type==='life'?'+1 Life':p.type==='shield'?`Shield +${SHIELD_DURATION}s`:p.type);updateHUD();}
   powerups=powerups.filter(p=>!p.taken);
 
   if(boss) updateBoss(dt); else updateFleet(dt);
