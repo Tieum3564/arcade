@@ -11,6 +11,7 @@ const $ = id => document.getElementById(id);
 const ui = { score:$('score'), high:$('high'), level:$('level'), lives:$('lives'), weapon:$('weapon'), shield:$('shield'), bossWrap:$('bossWrap'), bossBar:$('bossBar'), toast:$('toast') };
 const overlays = { start:$('startOverlay'), pause:$('pauseOverlay'), over:$('gameOverOverlay'), menu:$('gameMenuOverlay') };
 const isTouchDevice = matchMedia('(pointer: coarse)').matches || navigator.maxTouchPoints > 0;
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 let state = 'menu', last = 0, score = 0, level = 1, lives = 3, multiplier = 1, combo = 0;
 let highScore = 0;
@@ -24,6 +25,8 @@ let player, invaders = [], bullets = [], enemyBullets = [], particles = [], powe
 let fleetDir = 1, enemyShootClock = 0, levelClock = 0, screenShake = 0, bgHue = 195, shootingStars = [], nebulaTime = 0, obstacles = [], obstacleClock = 1.6, travelSpeed = 85;
 const keys = Object.create(null);
 const audio = { ctx:null };
+const camera = { x:0, y:0, bank:0, zoom:1 };
+const moveInput = { x:0, y:0 };
 
 function tone(freq=440, duration=.05, type='square', volume=.025, slide=0) {
   try {
@@ -49,7 +52,7 @@ function makeStars() {
 }
 function startGame() {
   score=0; level=1; lives=3; multiplier=1; combo=0; bullets=[]; enemyBullets=[]; particles=[]; powerups=[]; obstacles=[]; obstacleClock=1.6; boss=null;
-  resetPlayer(); makeStars(); setupLevel(); state='playing';
+  resetPlayer(); resetCamera(); resetTouchInput(); makeStars(); setupLevel(); state='playing';
   Object.values(overlays).forEach(o=>o.classList.add('hidden')); updateHUD(); last=performance.now();
   $('gameMenuBtn').classList.add('visible');
     if(audio.ctx && audio.ctx.state==='suspended') audio.ctx.resume();
@@ -142,6 +145,22 @@ function addScore(base) {
   combo++; if(combo%8===0) multiplier=Math.min(5,multiplier+1); score += base*multiplier; if(score>highScore) highScore=score; updateHUD();
 }
 
+function resetCamera() {
+  camera.x=0; camera.y=0; camera.bank=0; camera.zoom=1;
+  moveInput.x=0; moveInput.y=0;
+}
+function updateCamera(dt) {
+  if(reducedMotion) return;
+  const blend=1-Math.exp(-6*dt);
+  const playerX=player.x+player.w/2, playerY=player.y+player.h/2;
+  const targetX=-moveInput.x*22-(playerX-W/2)*.045;
+  const targetY=-moveInput.y*12-(playerY-GROUND_Y)*.03;
+  camera.x+=(Math.max(-42,Math.min(42,targetX))-camera.x)*blend;
+  camera.y+=(Math.max(-18,Math.min(18,targetY))-camera.y)*blend;
+  camera.bank+=(-moveInput.x*.008-camera.bank)*(1-Math.exp(-5*dt));
+  camera.zoom+=(1+Math.hypot(moveInput.x,moveInput.y)*.006-camera.zoom)*blend;
+}
+
 function update(dt) {
   nebulaTime += dt;
   stars.forEach(s=>{s.y+=s.z*(55+level*3+(player&&state==='playing'?(H-player.y)*.12:0))*dt;s.x+=s.drift*dt;s.tw+=dt*(1+s.z);if(s.y>H){s.y=0;s.x=Math.random()*W;}if(s.x<0)s.x=W;if(s.x>W)s.x=0;});
@@ -154,8 +173,12 @@ function update(dt) {
   const keyY=(keys.ArrowDown||keys.KeyS?1:0)-(keys.ArrowUp||keys.KeyW?1:0);
   const moveX=Math.max(-1,Math.min(1,keyX+joyX));
   const moveY=Math.max(-1,Math.min(1,keyY+joyY));
-  player.x=Math.max(8,Math.min(W-player.w-8,player.x+moveX*player.speed*dt));
-  player.y=Math.max(125,Math.min(H-player.h-18,player.y+moveY*player.speed*.82*dt));
+  const inputLength=Math.hypot(moveX,moveY);
+  moveInput.x=inputLength>1?moveX/inputLength:moveX;
+  moveInput.y=inputLength>1?moveY/inputLength:moveY;
+  player.x=Math.max(8,Math.min(W-player.w-8,player.x+moveInput.x*player.speed*dt));
+  player.y=Math.max(125,Math.min(H-player.h-18,player.y+moveInput.y*player.speed*.82*dt));
+  updateCamera(dt);
   // Obstacles stream toward the pilot to create a forward-flight illusion.
   obstacleClock-=dt;
   if(obstacleClock<=0){
@@ -263,12 +286,18 @@ function draw() {
   ng=ctx.createRadialGradient(nx2,ny2,0,nx2,ny2,190);ng.addColorStop(0,'rgba(168,85,247,.07)');ng.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=ng;ctx.fillRect(0,0,W,H);ctx.restore();
   ctx.fillStyle='#dff8ff';stars.forEach(s=>{ctx.globalAlpha=Math.min(1,.25+s.z/2)*(.68+.32*Math.sin(s.tw));ctx.fillRect(s.x,s.y,s.s,s.s);});ctx.globalAlpha=1;
   shootingStars.forEach(m=>{ctx.save();ctx.globalAlpha=Math.max(0,m.life/m.max);const mg=ctx.createLinearGradient(m.x,m.y,m.x-m.vx*.13,m.y-m.vy*.13);mg.addColorStop(0,'#e0faff');mg.addColorStop(1,'rgba(34,211,238,0)');ctx.strokeStyle=mg;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(m.x,m.y);ctx.lineTo(m.x-m.vx*.13,m.y-m.vy*.13);ctx.stroke();ctx.restore();});
+  ctx.save();
+  ctx.translate(W/2+camera.x,H/2+camera.y);
+  ctx.rotate(camera.bank);
+  ctx.scale(camera.zoom,camera.zoom);
+  ctx.translate(-W/2,-H/2);
   drawGrid();
   obstacles.forEach(drawObstacle);
   shields.forEach(s=>{ctx.fillStyle=`rgba(56,189,248,${.25+s.hp*.18})`;ctx.fillRect(s.x,s.y,s.w-1,s.h-1);});
   invaders.forEach(drawInvader); if(boss)drawBoss();
   powerups.forEach(drawPowerup); bullets.forEach(drawBullet);enemyBullets.forEach(drawEnemyBullet);particles.forEach(drawParticle);
   if(player&&state!=='menu')drawPlayer();
+  ctx.restore();
   if(multiplier>1&&state==='playing'){ctx.fillStyle='#facc15';ctx.font='800 16px system-ui';ctx.textAlign='right';ctx.fillText(`COMBO x${multiplier}`,W-18,94);}
   ctx.restore();
 }
@@ -286,7 +315,7 @@ function drawObstacle(o){
   ctx.strokeStyle='rgba(226,232,240,.18)';ctx.lineWidth=Math.max(1,o.scale);ctx.beginPath();ctx.arc(0,0,r*.88,3.4,5.7);ctx.stroke();ctx.restore();
 }
 function drawPlayer(){
-  if(player.invuln>0&&Math.floor(player.invuln*12)%2===0)return;ctx.save();ctx.translate(player.x,player.y);
+  if(player.invuln>0&&Math.floor(player.invuln*12)%2===0)return;ctx.save();ctx.translate(player.x+24,player.y+14);ctx.rotate(reducedMotion?0:moveInput.x*.06);ctx.translate(-24,-14);
   ctx.shadowBlur=21;ctx.shadowColor='#22d3ee';ctx.fillStyle='#67e8f9';ctx.beginPath();ctx.moveTo(24,0);ctx.lineTo(47,24);ctx.lineTo(34,21);ctx.lineTo(29,27);ctx.lineTo(19,27);ctx.lineTo(14,21);ctx.lineTo(1,24);ctx.closePath();ctx.fill();
   ctx.fillStyle='#082f49';ctx.fillRect(20,10,8,10);ctx.fillStyle='#f59e0b';ctx.fillRect(18,27,5,Math.random()*8+5);ctx.fillRect(26,27,5,Math.random()*8+5);
   if(player.shield){ctx.strokeStyle='#60a5fa';ctx.lineWidth=3;ctx.beginPath();ctx.arc(24,14,34,0,6.283);ctx.stroke();}ctx.restore();
@@ -304,11 +333,12 @@ function drawPowerup(p){const colors={rapid:'#facc15',spread:'#c084fc',shield:'#
 
 function loop(t){const dt=Math.min(.033,(t-last)/1000||0);last=t;update(dt);draw();requestAnimationFrame(loop);}
 function resetTouchInput(){
-  keys.Space=false;joyX=joyY=0;
+  keys.Space=false;joyX=joyY=0;moveInput.x=moveInput.y=0;
   if(joyPointer!==null&&joystickZone.hasPointerCapture(joyPointer))joystickZone.releasePointerCapture(joyPointer);
   joyPointer=null;
   if(joystickKnob)joystickKnob.style.transform='translate(0,0)';
   if(joystickZone)joystickZone.classList.remove('active');
+  if(fireBtn)fireBtn.classList.remove('pressed');
 }
   function openGameMenu(){if(state!=='playing')return;state='menuPaused';resetTouchInput();$('gameMenuOverlay').classList.remove('hidden');}
   function resumeGameMenu(){if(state!=='menuPaused')return;$('gameMenuOverlay').classList.add('hidden');state='playing';last=performance.now();}
@@ -358,7 +388,25 @@ $('resumeBtn').addEventListener('click',togglePause);
   $('pilotName').textContent=pilotName||'';
 $('instructionsBtn').addEventListener('click',()=>{$('mainMenu').classList.add('hidden');$('instructionsPanel').classList.remove('hidden');});
 $('backBtn').addEventListener('click',()=>{$('instructionsPanel').classList.add('hidden');$('mainMenu').classList.remove('hidden');});
-function bindHold(id,code){const el=$(id);const on=e=>{e.preventDefault();keys[code]=true;if(code==='Space')shoot();};const off=e=>{e.preventDefault();keys[code]=false;};el.addEventListener('pointerdown',on);el.addEventListener('pointerup',off);el.addEventListener('pointercancel',off);el.addEventListener('pointerleave',off);}
+const fireBtn=$('fireBtn');
+function bindHold(id,code){
+  const el=$(id);
+  const on=e=>{
+    e.preventDefault();
+    if(e.button!==0)return;
+    keys[code]=true;el.classList.add('pressed');
+    if(el.setPointerCapture)el.setPointerCapture(e.pointerId);
+    if(code==='Space')shoot();
+  };
+  const off=e=>{
+    if(keys[code]&&el.hasPointerCapture?.(e.pointerId))el.releasePointerCapture(e.pointerId);
+    e.preventDefault();keys[code]=false;el.classList.remove('pressed');
+  };
+  el.addEventListener('pointerdown',on);
+  el.addEventListener('pointerup',off);
+  el.addEventListener('pointercancel',off);
+  el.addEventListener('lostpointercapture',off);
+}
 bindHold('fireBtn','Space');
   const joystick=$('joystick'), joystickKnob=$('joystickKnob'), joystickZone=$('joystickZone');
   let joyPointer=null, joyX=0, joyY=0;
@@ -366,8 +414,10 @@ bindHold('fireBtn','Space');
     const r=joystick.getBoundingClientRect(), cx=r.left+r.width/2, cy=r.top+r.height/2;
     let dx=e.clientX-cx, dy=e.clientY-cy, max=r.width*.32, d=Math.hypot(dx,dy);
     if(d>max){dx=dx/d*max;dy=dy/d*max;}
-    joyX=dx/max;joyY=dy/max;
-    if(Math.abs(joyX)<.12)joyX=0;if(Math.abs(joyY)<.12)joyY=0;
+    const distance=Math.hypot(dx,dy), magnitude=Math.min(1,distance/max), deadZone=.1;
+    const strength=magnitude<=deadZone?0:(magnitude-deadZone)/(1-deadZone);
+    joyX=distance?dx/distance*strength:0;
+    joyY=distance?dy/distance*strength:0;
     joystickKnob.style.transform=`translate(${dx}px,${dy}px)`;
   }
   function placeJoystick(e){
