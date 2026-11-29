@@ -23,6 +23,7 @@ function saveScore() {
 }
 let player, invaders = [], bullets = [], enemyBullets = [], particles = [], powerups = [], shields = [], stars = [], boss = null;
 let fleetDir = 1, enemyShootClock = 0, levelClock = 0, screenShake = 0, bgHue = 195, shootingStars = [], nebulaTime = 0, obstacles = [], obstacleClock = 1.6, travelSpeed = 85;
+let levelTransitionPending = false;
 const keys = Object.create(null);
 const audio = { ctx:null };
 const camera = { x:0, y:0, bank:0, zoom:1 };
@@ -58,7 +59,7 @@ function startGame() {
     if(audio.ctx && audio.ctx.state==='suspended') audio.ctx.resume();
 }
 function setupLevel() {
-  invaders=[]; bullets=[]; enemyBullets=[]; powerups=[]; shields=[]; boss=null; fleetDir=1; enemyShootClock=0; levelClock=0;
+  invaders=[]; bullets=[]; enemyBullets=[]; powerups=[]; shields=[]; boss=null; fleetDir=1; enemyShootClock=0; levelClock=0; levelTransitionPending=false;
   bgHue = (190 + level*24) % 360;
   if (level % 5 === 0) {
     boss = {x:W/2-90,y:105,w:180,h:72,hp:65+level*13,maxHp:65+level*13,vx:115+level*3,phase:0,shoot:1.1,flash:0};
@@ -215,6 +216,7 @@ function update(dt) {
   for(const p of powerups) if(!p.taken&&hit(p,player)){p.taken=true; if(p.type==='rapid')player.rapid=9;if(p.type==='spread')player.spread=8;if(p.type==='shield')player.shield+=SHIELD_DURATION;if(p.type==='life')lives=Math.min(5,lives+1);explode(p.x+10,p.y+10,'#a7f3d0',20);tone(880,.18,'sine',.04,400);toast(p.type==='life'?'+1 Life':p.type==='shield'?`Shield +${SHIELD_DURATION}s`:p.type);updateHUD();}
   powerups=powerups.filter(p=>!p.taken);
 
+  if(levelTransitionPending) return;
   if(boss) updateBoss(dt); else updateFleet(dt);
 
   for(const eb of enemyBullets) {
@@ -270,7 +272,12 @@ function updateBoss(dt) {
   }
   for(const b of bullets) if(!b.dead&&hit(b,boss)){b.dead=true;boss.hp-=b.power;boss.flash=.08;addScore(12);explode(b.x,b.y,'#fda4af',4);}
   ui.bossBar.style.width=`${Math.max(0,boss.hp/boss.maxHp*100)}%`;
-  if(boss.hp<=0){score+=2500*level;explode(boss.x+boss.w/2,boss.y+boss.h/2,'#fb7185',100);tone(80,.8,'sawtooth',.07,800);boss=null;ui.bossWrap.style.display='none';setTimeout(()=>{if(state==='playing')nextLevel();},800);}
+  if(boss.hp<=0){
+    const defeatedLevel=level;
+    score+=2500*level;explode(boss.x+boss.w/2,boss.y+boss.h/2,'#fb7185',100);tone(80,.8,'sawtooth',.07,800);
+    boss=null;ui.bossWrap.style.display='none';levelTransitionPending=true;
+    setTimeout(()=>{if(state==='playing'&&levelTransitionPending&&level===defeatedLevel)nextLevel();},800);
+  }
   else if(hit(boss,player)) damagePlayer();
 }
 
