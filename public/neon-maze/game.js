@@ -17,6 +17,7 @@
   let game = new Game(), mode = 'menu', high = 0, last = 0, accumulator = 0, time = 0;
   let particles = [], statusClock = 0, pendingSave = null, needsDraw = true;
   let joyPointer = null;
+  let viewportScale = 1, cameraX = 0, cameraY = 0, cameraReady = false;
 
   $('playerName').textContent = name;
 
@@ -47,6 +48,42 @@
       bg.stroke();
     }));
     bg.shadowBlur = 0;
+    resizeViewport();
+    updateCamera(true);
+  }
+
+  function mobileLandscape() {
+    return matchMedia('(orientation: landscape) and (pointer: coarse), (orientation: landscape) and (max-width: 720px)').matches;
+  }
+
+  function resizeViewport() {
+    if (!mobileLandscape()) {
+      canvas.style.width = '';
+      canvas.style.height = '';
+      canvas.style.transform = '';
+      cameraReady = false;
+      return;
+    }
+    const rect = $('arena').getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    viewportScale = Math.max(rect.width / W, rect.height / H);
+    canvas.style.width = `${W * viewportScale}px`;
+    canvas.style.height = `${H * viewportScale}px`;
+    cameraReady = false;
+  }
+
+  function updateCamera(immediate = false) {
+    if (!mobileLandscape()) return;
+    const rect = $('arena').getBoundingClientRect(), player = position(game.player);
+    const renderedWidth = W * viewportScale, renderedHeight = H * viewportScale;
+    const cropX = renderedWidth - rect.width, cropY = renderedHeight - rect.height;
+    const targetX = Math.max(-cropX, Math.min(0, rect.width / 2 - (player.x + .5) * TILE * viewportScale));
+    const targetY = Math.max(-cropY, Math.min(0, rect.height / 2 - (player.y + .5) * TILE * viewportScale));
+    const smoothing = immediate || reducedMotion || !cameraReady ? 1 : .18;
+    cameraX += (targetX - cameraX) * smoothing;
+    cameraY += (targetY - cameraY) * smoothing;
+    canvas.style.transform = `translate(${cameraX.toFixed(2)}px, ${cameraY.toFixed(2)}px)`;
+    cameraReady = true;
   }
 
   function updateHUD() {
@@ -155,6 +192,7 @@
 
   function drawPlayer() {
     const point = position(game.player), dir = game.player.dir < 0 ? 0 : game.player.dir;
+    const mouth = mode === 'playing' ? .16 + Math.abs(Math.sin(time * 12)) * .34 : .34;
     ctx.save();
     ctx.translate((point.x + .5) * TILE, (point.y + .5) * TILE);
     ctx.rotate(dir * Math.PI / 2);
@@ -163,11 +201,13 @@
     ctx.shadowBlur = 14;
     ctx.fillStyle = '#facc15';
     ctx.beginPath();
-    ctx.moveTo(13, 0); ctx.lineTo(-7, 11); ctx.lineTo(-3, 0); ctx.lineTo(-7, -11); ctx.closePath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 13, mouth, Math.PI * 2 - mouth);
+    ctx.closePath();
     ctx.fill();
     ctx.shadowBlur = 0;
-    ctx.fillStyle = '#fff7b0';
-    ctx.beginPath(); ctx.arc(1, 0, 3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#713f12';
+    ctx.beginPath(); ctx.arc(-1, -7, 2, 0, Math.PI * 2); ctx.fill();
     if (game.power > 0) {
       ctx.strokeStyle = '#a5f3fc'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(0, 0, 15, 0, Math.PI * 2); ctx.stroke();
@@ -183,22 +223,40 @@
     ctx.translate((point.x + .5) * TILE, (point.y + .5) * TILE);
     ctx.globalAlpha = ghost.wait > 0 ? .35 : 1;
     ctx.shadowColor = color; ctx.shadowBlur = 10;
-    ctx.fillStyle = '#081827'; ctx.strokeStyle = color; ctx.lineWidth = 2;
-    ctx.beginPath();
-    for (let i = 0; i < 6; i++) {
-      const angle = Math.PI / 3 * i - Math.PI / 6;
-      const x = Math.cos(angle) * 12, y = Math.sin(angle) * 12;
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.closePath(); ctx.fill(); ctx.stroke();
-    ctx.shadowBlur = 0;
     ctx.fillStyle = color;
-    ctx.fillRect(-7, -4, 5, 5); ctx.fillRect(2, -4, 5, 5);
-    ctx.fillRect(frightened ? -5 : -3, 5, frightened ? 10 : 6, 2);
+    ctx.beginPath();
+    ctx.moveTo(-12, 12);
+    ctx.lineTo(-12, -1);
+    ctx.arc(0, -1, 12, Math.PI, 0);
+    ctx.lineTo(12, 12);
+    ctx.lineTo(8, 8);
+    ctx.lineTo(4, 12);
+    ctx.lineTo(0, 8);
+    ctx.lineTo(-4, 12);
+    ctx.lineTo(-8, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath(); ctx.ellipse(-4.5, -3, 3.5, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(4.5, -3, 3.5, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+    if (frightened) {
+      ctx.fillStyle = '#dbeafe';
+      ctx.fillRect(-7, 5, 3, 3); ctx.fillRect(4, 5, 3, 3);
+      ctx.strokeStyle = '#dbeafe'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(-6, 7); ctx.lineTo(-3, 5); ctx.lineTo(0, 7); ctx.lineTo(3, 5); ctx.lineTo(6, 7); ctx.stroke();
+    } else {
+      const lookX = ghost.dir === 0 ? 1.4 : ghost.dir === 2 ? -1.4 : 0;
+      const lookY = ghost.dir === 1 ? 1.4 : ghost.dir === 3 ? -1.4 : 0;
+      ctx.fillStyle = '#172554';
+      ctx.beginPath(); ctx.arc(-4.5 + lookX, -3 + lookY, 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(4.5 + lookX, -3 + lookY, 1.8, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.restore();
   }
 
   function draw() {
+    updateCamera();
     ctx.drawImage(background, 0, 0, W, H);
     ctx.fillStyle = '#bae6fd';
     ctx.beginPath();
@@ -308,8 +366,44 @@
       }
     }
   });
-  $('startBtn').addEventListener('click', start);
-  $('restartBtn').addEventListener('click', start);
+  const isTouchDevice = matchMedia('(pointer: coarse)').matches;
+  function fullscreenElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement;
+  }
+  function updateFullscreenButton() {
+    $('fullscreenBtn').textContent = fullscreenElement() ? 'Quitter le plein écran' : 'Plein écran';
+  }
+  async function requestFullscreen() {
+    if (fullscreenElement()) {
+      const exit = document.exitFullscreen || document.webkitExitFullscreen;
+      if (exit) await exit.call(document);
+      updateFullscreenButton();
+      return;
+    }
+    const shell = $('gameShell');
+    const enter = shell.requestFullscreen || shell.webkitRequestFullscreen;
+    if (!enter) {
+      $('status').textContent = 'Ajoutez l’arcade à votre écran d’accueil pour jouer en plein écran.';
+      return;
+    }
+    try {
+      await enter.call(shell);
+      updateFullscreenButton();
+    } catch (error) {
+      $('status').textContent = `Plein écran indisponible : ${error.message || 'autorisation du navigateur refusée'}`;
+    }
+  }
+  $('startBtn').addEventListener('click', () => {
+    start();
+    if (isTouchDevice) requestFullscreen();
+  });
+  $('restartBtn').addEventListener('click', () => {
+    start();
+    if (isTouchDevice) requestFullscreen();
+  });
+  $('fullscreenBtn').addEventListener('click', requestFullscreen);
+  document.addEventListener('fullscreenchange', updateFullscreenButton);
+  document.addEventListener('webkitfullscreenchange', updateFullscreenButton);
   $('menuBtn').addEventListener('click', pause);
   $('resumeBtn').addEventListener('click', resume);
   $('endBtn').addEventListener('click', finish);

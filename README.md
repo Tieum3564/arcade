@@ -59,7 +59,9 @@ Trois vies par partie ; les scores et niveaux sont enregistrés dans le classeme
 de la partie ou via **Terminer et enregistrer** dans le menu.
 
 - **Clavier** : flèches, ZQSD ou WASD ; **P / Échap** pour ouvrir / fermer la pause.
-- **Mobile** : joystick à quatre directions, en dehors du labyrinthe. Glisser pour choisir une
+- **Mobile** : le jeu utilise toute la fenêtre et peut passer en plein écran au démarrage (ou avec le
+  bouton **Plein écran**). En paysage, le labyrinthe se zoome pour remplir l'écran, la caméra suit le
+  glouton et le joystick reste superposé au décor. Glisser pour choisir une
   direction, puis relâcher : le déplacement continue. Les virages sont mémorisés jusqu'au prochain
   passage disponible ; le demi-tour est immédiat.
 - **Affichage** : portrait et paysage, zones de sécurité iOS, aucune commande ne masque le terrain.
